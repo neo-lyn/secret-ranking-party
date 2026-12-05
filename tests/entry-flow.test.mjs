@@ -1,0 +1,488 @@
+import assert from "node:assert/strict";
+import { after, afterEach, before, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { JSDOM } from "jsdom";
+import { act, createElement } from "react";
+import { createServer } from "vite";
+import { startApi } from "./helpers.mjs";
+
+const api = await startApi();
+const dom = new JSDOM('<div id="root"></div>', {
+  url: "http://localhost/",
+  pretendToBeVisual: true,
+});
+const { window } = dom;
+const { document } = window;
+const realFetch = globalThis.fetch;
+let vite, root, createRoot, Home, I18nProvider;
+
+before(async () => {
+  // Radix의 포털·포커스와 React 입력 이벤트가 같은 DOM을 사용하도록 함
+  for (const key of [
+    "window",
+    "document",
+    "location",
+    "history",
+    "localStorage",
+    "HTMLElement",
+    "HTMLInputElement",
+    "Node",
+    "NodeFilter",
+    "MutationObserver",
+    "CustomEvent",
+    "Event",
+    "getComputedStyle",
+  ]) {
+    globalThis[key] = window[key];
+  }
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  window.HTMLElement.prototype.scrollIntoView = () => {};
+  ({ createRoot } = await import("react-dom/client"));
+  vite = await createServer({
+    configFile: false,
+    optimizeDeps: { noDiscovery: true },
+    resolve: { alias: { "@": process.cwd() } },
+    server: { middlewareMode: true, ws: false, watch: null },
+  });
+  ({ default: Home } = await vite.ssrLoadModule("/app/page.tsx"));
+  ({ I18nProvider } = await vite.ssrLoadModule("/components/i18n.tsx"));
+  globalThis.fetch = (url, init) => {
+    if (typeof url !== "string" || !url.startsWith("/api/party")) return realFetch(url, init);
+    const request = new Request(new URL(url, location.href), init);
+    return request.method === "POST" ? api.POST(request) : api.GET(request);
+  };
+});
+
+afterEach(async () => {
+  if (root) await act(() => root.unmount());
+  root = null;
+  const { loadSavedParties, forgetSavedParty } = await vite.ssrLoadModule("/lib/saved-parties.ts");
+  for (const code of Object.keys(loadSavedParties())) forgetSavedParty(code);
+  localStorage.clear();
+});
+after(async () => {
+  globalThis.fetch = realFetch;
+  window.close();
+  await vite?.close();
+  await api.close();
+});
+
+async function open(path) {
+  history.replaceState({}, "", path);
+  root = createRoot(document.getElementById("root"));
+  await act(() =>
+    root.render(createElement(I18nProvider, { initialLocale: "ko" }, createElement(Home))),
+  );
+}
+
+async function openAsHost(party) {
+  localStorage.setItem(
+    "ranking-party:parties",
+    JSON.stringify({ [party.code]: { partyName: "가람", hostToken: party.host } }),
+  );
+  await open("/?host=1&room=" + party.code);
+}
+
+async function waitFor(selector) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const element = document.querySelector(selector);
+    if (element) return element;
+    await act(() => delay(20));
+  }
+  assert.fail(`화면에 나타나지 않음: ${selector}`);
+}
+
+async function fill(selector, value) {
+  const input = document.querySelector(selector);
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+  await act(() => {
+    setter.call(input, value);
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+}
+
+test("언어 전환 시 게임 이름과 브라우저 탭 제목이 함께 바뀐다", async () => {
+  await open("/");
+  const english = await waitFor('.language-switch button[lang="en"]');
+  await act(() => english.click());
+  assert.equal(document.querySelector(".brand").textContent, "Secret Ranking Party");
+  assert.equal(document.title, "Secret Ranking Party");
+  assert.equal(
+    document.querySelector(".github-link").href,
+    "https://github.com/neo-lyn/secret-ranking-party",
+  );
+  await act(() => document.querySelector('.language-switch button[lang="ko"]').click());
+  assert.equal(document.title, "순위 정해주는 파티");
+});
+
+test("초대 링크에서 닉네임과 공개 범위를 입력 전에 안내한다", async () => {
+  const party = await api.partyWith([]);
+  await open("/?room=" + party.code);
+  const name = await waitFor("#entry-name");
+  assert.match(
+    document.getElementById(name.getAttribute("aria-describedby"))?.textContent ?? "",
+    /실명/,
+  );
+  assert.match(name.form.textContent, /퀴즈/);
+  assert.match(name.form.textContent, /PDF/);
+  assert.ok(name.form.querySelector('a[href="/privacy"]'));
+  assert.equal(document.querySelector(".delete-party"), null);
+});
+
+test("파티 삭제를 취소하거나 확인한 뒤 이 기기의 저장 정보까지 비운다", async () => {
+  const party = await api.partyWith([]);
+  await api.post("end", { code: party.code }, party.host);
+  await openAsHost(party);
+  const button = await waitFor(".delete-party");
+  await act(() => button.click());
+  await act(() => document.querySelector('[role="alertdialog"] .cancel-delete').click());
+  assert.equal((await api.get(party.code)).status, 200);
+  await act(() => button.click());
+  await act(() => document.querySelector('[role="alertdialog"] .confirm-delete').click());
+  await waitFor(".empty-state h1");
+  assert.equal((await api.get(party.code)).status, 404);
+  assert.ok(!localStorage.getItem("ranking-party:parties")?.includes(party.code));
+});
+
+test("끝난 방 초대 링크에서 개인 코드로 바로 최종 결과를 본다", async () => {
+  const party = await api.partyWith(["참가친구"]);
+  assert.equal((await api.post("end", { code: party.code }, party.host)).status, 200);
+  await open("/?room=" + party.code);
+  const personal = await waitFor("#entry-personal");
+  assert.match(personal.form.textContent, /종료 후에는 공개 결과/);
+  assert.equal(document.querySelector("#entry-name, #entry-party, .final-standings"), null);
+  await fill("#entry-personal", "0000000000");
+  await act(() => personal.form.requestSubmit());
+  await waitFor('[role="alert"]');
+  assert.equal(document.querySelector(".final-standings"), null);
+  await fill("#entry-personal", party.players[0].recoveryCode);
+  await act(() => personal.form.requestSubmit());
+  const scores = await waitFor(".final-standings");
+  assert.match(scores.textContent, /참가친구/);
+  assert.equal(new URL(location.href).searchParams.get("room"), party.code);
+});
+
+for (const wake of ["타이머", "탭 복귀"]) {
+  test(`종료된 TV는 오프라인에서도 만료되면 방과 이름을 지운다 (${wake})`, async (t) => {
+    const party = await api.partyWith(["만료친구"]);
+    const ended = await api.post("end", { code: party.code }, party.host);
+    assert.equal(ended.status, 200);
+    const deadline = ended.view.expiresAt;
+    let now = deadline - 10_000;
+    t.mock.method(Date, "now", () => now);
+    t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+    const fetchParty = globalThis.fetch;
+    let requests = 0;
+    t.mock.method(globalThis, "fetch", async (url, init) => {
+      if (++requests === 1) return fetchParty(url, init);
+      throw new TypeError("offline");
+    });
+    await open(`/?screen=tv&room=${party.code}&key=${party.tvKey}`);
+    assert.match((await waitFor(".tv-winners")).textContent, /만료친구/);
+
+    now = deadline - 1;
+    if (wake === "타이머") {
+      // 기기 시계가 늦어져 예약한 타이머가 만료 직전에 깨어난 경우
+      await act(() => t.mock.timers.tick(10_000));
+    }
+    assert.match(document.querySelector(".tv-stage").textContent, /만료친구/);
+    now = deadline;
+    await act(() => {
+      if (wake === "타이머") t.mock.timers.tick(1);
+      else document.dispatchEvent(new window.Event("visibilitychange"));
+    });
+    const stage = document.querySelector(".tv-stage").textContent;
+    assert.doesNotMatch(stage, /만료친구|테스트 파티/);
+    assert.ok(!stage.includes(party.code));
+    assert.match(stage, /파티를 찾을 수 없습니다/);
+    assert.equal(requests, 1);
+  });
+}
+
+test("진행 중인 방의 TV도 오프라인인 채로 보관 기한이 지나면 방과 이름을 지운다", async (t) => {
+  const party = await api.partyWith(["진행중친구"]);
+  const deadline = (await api.get(party.code, { token: party.host })).expiresAt;
+  let now = deadline - 10_000;
+  t.mock.method(Date, "now", () => now);
+  const fetchParty = globalThis.fetch;
+  let requests = 0;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (++requests === 1) return fetchParty(url, init);
+    throw new TypeError("offline");
+  });
+  await open(`/?screen=tv&room=${party.code}&key=${party.tvKey}`);
+  assert.match((await waitFor(".tv-lobby-members")).textContent, /진행중친구/);
+
+  now = deadline;
+  await act(() => document.dispatchEvent(new window.Event("visibilitychange")));
+  const stage = document.querySelector(".tv-stage").textContent;
+  assert.match(stage, /파티를 찾을 수 없습니다/);
+  assert.doesNotMatch(stage, /진행중친구|테스트 파티/);
+  assert.ok(!stage.includes(party.code));
+});
+
+test("끝난 방의 결과를 보던 참가자 화면도 보관 기한이 지나면 지우고 저장 정보도 정리한다", async (t) => {
+  const party = await api.partyWith(["결과친구"]);
+  const [player] = party.players;
+  const ended = await api.post("end", { code: party.code }, party.host);
+  const deadline = ended.view.expiresAt;
+  let now = deadline - 10_000;
+  t.mock.method(Date, "now", () => now);
+  const fetchParty = globalThis.fetch;
+  let requests = 0;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (++requests === 1) return fetchParty(url, init);
+    throw new TypeError("offline");
+  });
+  const storageKey = "ranking-party:parties";
+  localStorage.setItem(
+    storageKey,
+    JSON.stringify({ [party.code]: { partyName: "테스트 파티", playerToken: player.token } }),
+  );
+  await open("/?room=" + party.code);
+  assert.match((await waitFor(".final-standings")).textContent, /결과친구/);
+
+  now = deadline;
+  await act(() => document.dispatchEvent(new window.Event("visibilitychange")));
+  const page = document.querySelector("#root").textContent;
+  assert.match(page, /파티를 찾을 수 없습니다/);
+  assert.doesNotMatch(page, /결과친구/);
+  assert.ok(!Object.hasOwn(JSON.parse(localStorage.getItem(storageKey)), party.code));
+});
+
+test("진행 중인 TV는 연결이 끊겨도 화면을 유지하고, 방이 사라지면 이름과 코드를 지운다", async (t) => {
+  const party = await api.partyWith(["유지친구"]);
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const fetchParty = globalThis.fetch;
+  let requests = 0;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (++requests === 2) throw new TypeError("offline");
+    return fetchParty(url, init);
+  });
+  await open(`/?screen=tv&room=${party.code}&key=${party.tvKey}`);
+  assert.match((await waitFor(".tv-lobby-members")).textContent, /유지친구/);
+
+  // 일시적인 연결 끊김: 안내만 띄우고 지난 화면은 유지
+  await act(() => t.mock.timers.tick(2000));
+  await waitFor('.tv-error[role="alert"]');
+  assert.match(document.querySelector(".tv-stage").textContent, /유지친구/);
+
+  // 방이 지워진 뒤의 응답: 이름·방 이름·코드를 모두 지우고 폴링을 멈춤
+  await api.DB.prepare("DELETE FROM parties WHERE code = ?").bind(party.code).run();
+  await act(() => t.mock.timers.tick(2000));
+  await waitFor(".tv-center");
+  const stage = document.querySelector(".tv-stage").textContent;
+  assert.match(stage, /파티를 찾을 수 없습니다/);
+  assert.doesNotMatch(stage, /유지친구|테스트 파티/);
+  assert.ok(!stage.includes(party.code));
+  const requestsWhenGone = requests;
+  await act(() => t.mock.timers.tick(10_000));
+  assert.equal(requests, requestsWhenGone);
+});
+
+test("코드로 참여하다 강퇴 응답을 받으면 해당 방의 복귀 배너만 사라진다", async () => {
+  const party = await api.partyWith(["가람"]);
+  const [player] = party.players;
+  assert.equal(
+    (await api.post("kick", { code: party.code, memberId: player.view.memberId }, party.host))
+      .status,
+    200,
+  );
+  const storageKey = "ranking-party:parties";
+  localStorage.setItem(
+    storageKey,
+    JSON.stringify({
+      123456: { partyName: "다른 모임", playerToken: "other-session" },
+      [party.code]: { partyName: "이전 모임", playerToken: player.token },
+    }),
+  );
+  await open("/");
+  assert.match((await waitFor(".return-banner")).textContent, /이전 모임/);
+  await act(() => document.querySelector(".hero-actions .secondary").click());
+  await fill("#entry-party", party.code.toLowerCase());
+  await fill("#entry-name", "가람");
+  await act(() => document.querySelector("#entry-name").form.requestSubmit());
+  const error = await waitFor('[role="dialog"] [role="alert"]');
+  assert.match(error.textContent, /내보낸 파티/);
+  await act(() => document.querySelector('[role="dialog"] .close').click());
+  assert.match(document.querySelector(".return-banner").textContent, /다른 모임/);
+  const saved = JSON.parse(localStorage.getItem(storageKey));
+  assert.equal(saved[party.code].kicked, true);
+  assert.equal(saved[party.code].playerToken, player.token);
+  assert.equal(saved["123456"].kicked, undefined);
+});
+
+test("첫 입장과 개인 코드 복귀 모두 입력한 방의 저장 토큰을 보낸다", async (t) => {
+  localStorage.setItem(
+    "ranking-party:parties",
+    JSON.stringify({
+      ABC234: { partyName: "가람", hostToken: "saved-host" },
+      DEF567: { partyName: "나래", playerToken: "saved-player", hostToken: "other-host" },
+    }),
+  );
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (_url, init) => {
+    const { action, code } = JSON.parse(init.body);
+    requests.push([action, code, new Headers(init.headers).get("X-Party-Token")]);
+    return Response.json({ error: "busyRetry" }, { status: 409 });
+  });
+  await open("/?join=1");
+  await fill("#entry-name", "다온");
+  for (const code of ["ABC234", "DEF567"]) {
+    await fill("#entry-party", code);
+    await act(() => document.querySelector(".join-tabs button:first-child").click());
+    await act(() => document.querySelector("#entry-party").form.requestSubmit());
+    await act(() => document.querySelector(".join-tabs button:last-child").click());
+    await fill("#entry-personal", "1234567890");
+    await act(() => document.querySelector("#entry-party").form.requestSubmit());
+  }
+  assert.deepEqual(requests, [
+    ["join", "ABC234", "saved-host"],
+    ["resume", "ABC234", "saved-host"],
+    ["join", "DEF567", "saved-player"],
+    ["resume", "DEF567", "saved-player"],
+  ]);
+});
+
+test("진행을 넘긴 뒤 코드로 다시 입장하면 저장한 신원과 개인 코드가 참가자 칸으로 옮겨진다", async () => {
+  const party = await api.partyWith(["하람"]);
+  const transferred = await api.post(
+    "handOverHost",
+    { code: party.code, memberId: party.players[0].view.memberId },
+    party.host,
+  );
+  assert.equal(transferred.status, 200);
+  const storageKey = "ranking-party:parties";
+  localStorage.setItem(
+    storageKey,
+    JSON.stringify({
+      [party.code]: { partyName: "가람", hostToken: party.host, hostPersonalCode: party.hostCode },
+    }),
+  );
+  await open("/?join=1");
+  await fill("#entry-party", party.code);
+  await fill("#entry-name", "진행자");
+  await act(() => document.querySelector("#entry-party").form.requestSubmit());
+  await waitFor(".room-grid");
+  const saved = JSON.parse(localStorage.getItem(storageKey))[party.code];
+  assert.equal(saved.hostToken, undefined);
+  assert.equal(saved.playerToken, party.host);
+  assert.equal(saved.playerPersonalCode, party.hostCode);
+});
+
+test("참여하지 않은 채 진행을 넘긴 예전 진행자가 코드로 새로 들어오면 무효가 된 진행자 칸을 지운다", async () => {
+  const party = await api.partyWith(["하람"], { hostPlays: false });
+  const transferred = await api.post(
+    "handOverHost",
+    { code: party.code, memberId: party.players[0].view.memberId },
+    party.host,
+  );
+  assert.equal(transferred.status, 200);
+  const storageKey = "ranking-party:parties";
+  localStorage.setItem(
+    storageKey,
+    JSON.stringify({
+      [party.code]: { partyName: "가람", hostToken: party.host, hostPersonalCode: party.hostCode },
+    }),
+  );
+  await open("/?join=1");
+  await fill("#entry-party", party.code);
+  await fill("#entry-name", "예전진행자");
+  await act(() => document.querySelector("#entry-party").form.requestSubmit());
+  await waitFor(".room-grid");
+  const saved = JSON.parse(localStorage.getItem(storageKey))[party.code];
+  assert.equal(saved.hostToken, undefined);
+  assert.equal(saved.hostPersonalCode, undefined);
+  assert.ok(saved.playerToken && saved.playerToken !== party.host);
+
+  // 진행자일 때 북마크해 둔 링크로 열어도 새 참가자 신원으로 이어짐
+  await act(() => root.unmount());
+  await open(`/?host=1&room=${party.code}`);
+  await waitFor(".room-grid");
+  assert.equal(document.querySelector("#entry-name"), null);
+});
+
+test("방 코드를 바꾸면 이전 방의 비밀번호와 안내를 지우고 새 방에 입장한다", async (t) => {
+  const locked = await api.partyWith([], { password: "closed" });
+  const unlocked = await api.partyWith([]);
+  const fetchParty = globalThis.fetch;
+  const entries = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (init.method === "POST") entries.push(JSON.parse(init.body));
+    return fetchParty(url, init);
+  });
+  await open("/?join=1");
+  await fill("#entry-party", locked.code);
+  await fill("#entry-name", "가온");
+  const form = document.querySelector("#entry-name").form;
+  await act(() => form.requestSubmit());
+  await waitFor("#entry-password");
+  await fill("#entry-password", "previous");
+  await fill("#entry-party", unlocked.code);
+  assert.ok(!document.querySelector('#entry-password, [role="dialog"] [role="alert"]'));
+  assert.ok(document.querySelector(".join-tabs").getAttribute("aria-label"));
+  await act(() => form.requestSubmit());
+  await waitFor(".room-main .room-grid");
+  assert.equal(entries.at(-1).code, unlocked.code);
+  assert.equal(entries.at(-1).password, "");
+});
+
+test("입장 요청의 응답을 기다리는 동안 방 코드는 고정한다", async (t) => {
+  const reply = Promise.withResolvers();
+  t.mock.method(globalThis, "fetch", () => reply.promise);
+  await open("/?join=1");
+  await fill("#entry-party", "ABC234");
+  await fill("#entry-name", "가온");
+  const input = document.querySelector("#entry-party");
+  await act(() => input.form.requestSubmit());
+  try {
+    assert.ok(input.readOnly || input.disabled);
+  } finally {
+    await act(() => reply.resolve(Response.json({ error: "passwordRequired" }, { status: 400 })));
+  }
+  await waitFor("#entry-password");
+  assert.ok(!input.readOnly && !input.disabled);
+});
+
+test("진행자 비밀번호 설정은 길이를 안내하고 삭제는 빈 입력으로도 가능하다", async () => {
+  const party = await api.partyWith([], { password: "closed" });
+  await openAsHost(party);
+  const input = await waitFor("#new-password");
+  assert.equal(input.minLength, 4);
+  assert.equal(input.maxLength, 20);
+  assert.match(input.placeholder, /4.*20/);
+  await act(() => document.querySelector(".password-panel .quiet-link").click());
+  await waitFor(".password-panel:not(.is-locked)");
+  assert.equal((await api.get(party.code, { token: party.host })).hasPassword, false);
+});
+
+test("내보내기 창은 서버 오류를 안에 표시하고 닫힐 때 알맞은 곳으로 포커스를 돌린다", async () => {
+  const party = await api.partyWith(["하람"], { password: "closed" });
+  await openAsHost(party);
+  const opener = await waitFor(".kick-button");
+  await act(() => opener.click());
+  await waitFor("#kick-new-password");
+  await act(() => {
+    document.activeElement.dispatchEvent(
+      new window.KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+      }),
+    );
+  });
+  await waitFor(".kick-button:focus");
+  assert.ok(document.activeElement === opener);
+
+  await act(() => opener.click());
+  const input = await waitFor("#kick-new-password");
+  await fill("#kick-new-password", "    ");
+  await act(() => input.form.requestSubmit());
+  const error = await waitFor('.kick-dialog [role="alert"]');
+  assert.match(error.textContent, /비밀번호.*4.*20/);
+  assert.ok(opener.isConnected);
+  await fill("#kick-new-password", "updated");
+  await act(() => input.form.requestSubmit());
+  await waitFor(".members-panel h2:focus");
+  assert.ok(!opener.isConnected);
+  assert.ok(!document.querySelector(".kick-dialog"));
+});

@@ -1,0 +1,60 @@
+{
+  "name": "secret-ranking-party",
+  "version": "1.1.0",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "dev": "vinext dev",
+    "build": "vinext build",
+    "preview": "npm run build && vite preview",
+    "deploy": "npm run build && wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "test": "node --test \"tests/*.test.mjs\"",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "dependencies": {
+    "@pdf-lib/fontkit": "^1.1.1",
+    "lucide-react": "^1.31.0",
+    "next": "16.4.6",
+    "pdf-lib": "^1.17.1",
+    "qrcode-generator": "^2.0.4",
+    "radix-ui": "^1.6.7",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "1.70.2",
+    "@cloudflare/workers-types": "5.20261128.1",
+    "@types/node": "22.19.19",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "6.3.0",
+    "@vitejs/plugin-rsc": "0.5.39",
+    "esbuild": "^0.28.0",
+    "eslint": "9.39.4",
+    "eslint-config-next": "16.4.6",
+    "jsdom": "26.1.0",
+    "miniflare": "^4.20260730.0",
+    "prettier": "^3.10.1",
+    "react-server-dom-webpack": "19.3.1",
+    "typescript": "5.9.3",
+    "vinext": "1.4.7",
+    "vite": "8.4.0",
+    "wrangler": "4.169.0"
+  },
+  "type": "module",
+  "description": "친구들과 비밀 투표하고 숨겨진 순위를 맞히는 파티 게임",
+  "overrides": {
+    "undici": "7.30.2",
+    "sharp": "0.35.5",
+    "fflate": "0.8.3",
+    "ws@8": "8.23.1"
+  }
+}

@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+
+# Build output & framework state
+dist/
+.next/
+.vinext/
+next-env.d.ts
+*.tsbuildinfo
+
+# Local Cloudflare state (local D1 database, logs)
+.wrangler/
+
+# Local secrets
+.env*
+.dev.vars*
+
+# Local agent instructions and browser test artifacts
+/CLAUDE.md
+/CLAUDE.local.md
+/.claude/
+/.playwright-cli/
+/playwright-report/
+/test-results/
+
+# Logs
+npm-debug.log*
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
