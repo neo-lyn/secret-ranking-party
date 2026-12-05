@@ -4,7 +4,7 @@
 
 <img src="docs/screenshots/ko/promo-ko.webp" alt="순위 정해주는 파티 15초 미리보기" width="100%">
 
-[고화질 영상(MP4)](docs/screenshots/ko/promo-ko.mp4?raw=true)
+[게임 시작하기](https://sunjeongpa.neo-lyn.workers.dev/) · [고화질 영상(MP4)](docs/screenshots/ko/promo-ko.mp4?raw=true)
 
 참가자들의 비밀 투표로 순위를 정하고, 그 결과를 맞히는 파티 게임입니다.
 TV로 진행 화면을 보면서 각자의 스마트폰으로 참여합니다. 별도의 앱 설치나 로그인이 필요하지 않습니다.

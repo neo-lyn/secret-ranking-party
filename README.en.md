@@ -4,7 +4,7 @@
 
 <img src="docs/screenshots/en/promo-en.webp" alt="Secret Ranking Party 15-second preview" width="100%">
 
-[High-quality video (MP4)](docs/screenshots/en/promo-en.mp4?raw=true)
+[Play Secret Ranking Party](https://sunjeongpa.neo-lyn.workers.dev/) · [High-quality video (MP4)](docs/screenshots/en/promo-en.mp4?raw=true)
 
 A party game in which participants cast secret votes and guess the resulting rankings.
 Participants use their phones to play while following the game on a shared TV. No account or app installation is required.
