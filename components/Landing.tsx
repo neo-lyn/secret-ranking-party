@@ -1,62 +1,12 @@
 "use client";
-import { useState } from "react";
-import { ArrowRight, Crown, Eye, Plus, RotateCcw } from "lucide-react";
-import { content } from "@/lib/i18n/content";
+import { ArrowRight, Crown, Plus } from "lucide-react";
 import { roomPath } from "@/lib/room-path";
 import type { SavedParty } from "@/lib/saved-parties";
 import { useI18n } from "./i18n";
-import { IntroVideo } from "./IntroVideo";
-import { Avatar } from "./ui";
+import { HeroVideo } from "./HeroVideo";
 
-// 세 줄 제목. 줄마다 첫 글자를 타일에 올림 (한국어는 이어 읽으면 '순정파')
-const HERO_LINES = ["heroLine1", "heroLine2", "heroLine3"] as const;
-
-// 예시 결과판. 공개하면 3등 → 2등 → 1등 순서로 열림
-function PreviewBoard() {
-  const { t, locale } = useI18n();
-  const [revealed, setRevealed] = useState(false);
-  const preview = content[locale].landingPreview;
-  const total = preview.ranking.reduce((sum, row) => sum + row.votes, 0);
-  const topVotes = preview.ranking[0].votes;
-
-  return (
-    <figure className={`board ${revealed ? "is-revealed" : ""}`} aria-label={t("previewLabel")}>
-      <span className="board-quiz">{preview.quiz}</span>
-      <div className="board-head">
-        <span>{t("previewResults")}</span>
-        <span>{t("peopleVoted", { count: total })}</span>
-      </div>
-      <p className="board-question">{preview.question}</p>
-      <ol className="board-rows">
-        {preview.ranking.map((row, index) => (
-          // --order로 공개 지연 (아래 줄부터)
-          <li
-            key={row.name}
-            style={{ "--order": preview.ranking.length - 1 - index } as React.CSSProperties}
-          >
-            <span className="board-rank">{index + 1}</span>
-            <span className="board-who">
-              <Avatar name={row.name} index={index + 2} />
-              {/* 가려진 동안은 스크린 리더도 읽지 않게 */}
-              <span className="board-name" aria-hidden={!revealed}>
-                {row.name}
-              </span>
-              <span className="board-mask" aria-hidden="true" />
-            </span>
-            <span className="board-bar">
-              <i style={{ width: `${(row.votes / topVotes) * 100}%` }} />
-            </span>
-            <span className="board-votes">{t("votesCount", { count: row.votes })}</span>
-          </li>
-        ))}
-      </ol>
-      <button className="button primary wide" onClick={() => setRevealed(!revealed)}>
-        {revealed ? <RotateCcw size={16} /> : <Eye size={17} />}
-        {revealed ? t("hideAgain") : t("revealResults")}
-      </button>
-    </figure>
-  );
-}
+// 낱말의 첫 글자를 모으면 '순정파'
+const HERO_WORDS = ["heroWord1", "heroWord2", "heroWord3"] as const;
 
 export function Landing({
   savedParties,
@@ -67,7 +17,7 @@ export function Landing({
   onCreate: (opener: HTMLElement) => void;
   onJoin: (opener: HTMLElement) => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   // 강퇴된 파티는 돌아갈 수 없으니 뺌. 마지막 것은 맨 위 배너로, 그 앞 3개는 최근 목록으로
   const joinable = Object.entries(savedParties).filter(([, saved]) => !saved.kicked);
   const [latestCode, latest] = joinable.at(-1) ?? ["", null];
@@ -86,7 +36,7 @@ export function Landing({
         <div className="hero-copy">
           <p className="hero-eyebrow">{t("heroEyebrow")}</p>
           <h1 className="hero-title">
-            {HERO_LINES.map((key) => {
+            {HERO_WORDS.map((key) => {
               const [initial, ...rest] = Array.from(t(key));
               return (
                 <span key={key}>
@@ -106,10 +56,7 @@ export function Landing({
               {t("joinWithCode")}
             </button>
           </div>
-          <IntroVideo />
-          <p className="hero-note">
-            {t("heroNote")} <a href="/demo">{t("tryDemo")}</a>
-          </p>
+          <p className="hero-note">{t("heroNote")}</p>
           {recent.length > 0 && (
             <div className="resume">
               <span>{t("recentParties")}</span>
@@ -123,7 +70,7 @@ export function Landing({
             </div>
           )}
         </div>
-        <PreviewBoard />
+        <HeroVideo key={locale} />
       </section>
 
       <ol className="how-it-works" aria-label={t("howItWorks")}>

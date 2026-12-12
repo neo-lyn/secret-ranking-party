@@ -241,7 +241,7 @@ function App({ route }: { route: Route }) {
 
   return (
     <div className="app-shell">
-      <SiteHeader showGitHubRepository={!room.code}>
+      <SiteHeader isLanding={!room.code}>
         {room.code ? (
           <a className="quiet-link" href="/">
             {t("leave")}

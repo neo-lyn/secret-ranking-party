@@ -22,7 +22,6 @@ type Content = {
     // 이유 필수인 객관식 질문에 쓰는 가상 이유
     anyReason: string;
   };
-  landingPreview: { question: string; ranking: { name: string; votes: number }[]; quiz: string };
 };
 
 export const content: Record<Locale, Content> = {
@@ -105,15 +104,6 @@ export const content: Record<Locale, Content> = {
         "운이 좋다. 뽑기는 늘 1등",
       ],
       anyReason: "그냥 이게 제일 끌렸어요",
-    },
-    landingPreview: {
-      question: "무인도에 딱 한 명만 데려간다면?",
-      ranking: [
-        { name: "민준", votes: 3 },
-        { name: "서연", votes: 2 },
-        { name: "하은", votes: 1 },
-      ],
-      quiz: "퀴즈 · 2등은 누구?",
     },
   },
 
@@ -206,15 +196,6 @@ export const content: Record<Locale, Content> = {
         "Ridiculously lucky. Wins every raffle.",
       ],
       anyReason: "It just felt right",
-    },
-    landingPreview: {
-      question: "Who would you take to a desert island?",
-      ranking: [
-        { name: "Asher", votes: 3 },
-        { name: "Mary", votes: 2 },
-        { name: "Olive", votes: 1 },
-      ],
-      quiz: "Quiz · Who came 2nd?",
     },
   },
 };

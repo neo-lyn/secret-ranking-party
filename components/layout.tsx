@@ -5,18 +5,18 @@ import { LanguageSwitch, Logo } from "./ui";
 
 export function SiteHeader({
   children,
-  showGitHubRepository = false,
+  isLanding = false,
 }: {
   children?: React.ReactNode;
-  showGitHubRepository?: boolean;
+  isLanding?: boolean;
 }) {
   const { t } = useI18n();
   return (
-    <header className="site-header">
+    <header className={isLanding ? "site-header landing-header" : "site-header"}>
       <a href="/" aria-label={t("home")}>
         <Logo />
       </a>
-      {showGitHubRepository && (
+      {isLanding && (
         <a
           className="quiet-link github-link"
           href="https://github.com/neo-lyn/secret-ranking-party"

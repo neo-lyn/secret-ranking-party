@@ -37,6 +37,16 @@ before(async () => {
   }
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   window.HTMLElement.prototype.scrollIntoView = () => {};
+  window.matchMedia = (media) => Object.assign(new window.EventTarget(), { media, matches: false });
+  // jsdom은 영상을 재생하지 않으므로 브라우저의 재생·정지 이벤트를 대신 보낸다.
+  window.HTMLMediaElement.prototype.play = async function () {
+    Object.defineProperty(this, "paused", { value: false, configurable: true });
+    this.dispatchEvent(new window.Event("play"));
+  };
+  window.HTMLMediaElement.prototype.pause = function () {
+    Object.defineProperty(this, "paused", { value: true, configurable: true });
+    this.dispatchEvent(new window.Event("pause"));
+  };
   ({ createRoot } = await import("react-dom/client"));
   vite = await createServer({
     configFile: false,
@@ -113,6 +123,76 @@ test("언어 전환 시 게임 이름과 브라우저 탭 제목이 함께 바�
   );
   await act(() => document.querySelector('.language-switch button[lang="ko"]').click());
   assert.equal(document.title, "순위 정해주는 파티");
+});
+
+test("소개 영상은 언어를 바꾸면 새 영상의 재생 상태와 포스터를 사용한다", async (context) => {
+  await open("/");
+  const video = await waitFor(".hero-video video");
+  assert.equal(video.getAttribute("aria-label"), "소개 영상");
+  assert.match(video.src, /ko\/promo-ko\.mp4/);
+  assert.match(video.poster, /ko\/promo-poster\.jpg/);
+  assert.ok(video.muted && video.loop && video.playsInline);
+  assert.equal(
+    document.querySelector(".hero-video-toggle").getAttribute("aria-label"),
+    "영상 멈추기",
+  );
+
+  context.mock.method(window.HTMLMediaElement.prototype, "play", async () => {
+    throw new window.DOMException("Blocked", "NotAllowedError");
+  });
+  await act(() => document.querySelector('.language-switch button[lang="en"]').click());
+  const english = document.querySelector(".hero-video video");
+  assert.match(english.src, /en\/promo-en\.mp4/);
+  assert.match(english.poster, /en\/promo-poster\.jpg/);
+  assert.equal(english.getAttribute("aria-label"), "Introduction video");
+  assert.equal(
+    document.querySelector(".hero-video-toggle").getAttribute("aria-label"),
+    "Play video",
+  );
+});
+
+test("소개 영상은 움직임 줄이기를 켜면 멈추고 직접 다시 재생할 수 있다", async (context) => {
+  const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  context.mock.method(window, "matchMedia", (media) => {
+    assert.equal(media, motion.media);
+    return motion;
+  });
+  await open("/");
+  const toggle = await waitFor(".hero-video-toggle");
+  assert.equal(toggle.getAttribute("aria-label"), "영상 멈추기");
+  motion.matches = true;
+  await act(() => motion.dispatchEvent(new window.Event("change")));
+  assert.equal(toggle.getAttribute("aria-label"), "영상 재생");
+  await act(() => toggle.click());
+  assert.equal(toggle.getAttribute("aria-label"), "영상 멈추기");
+  await act(() => document.querySelector('.language-switch button[lang="en"]').click());
+  assert.equal(
+    document.querySelector(".hero-video-toggle").getAttribute("aria-label"),
+    "Play video",
+  );
+  assert.ok(document.querySelector(".hero-video video").paused);
+});
+
+test("소개 영상 재생 요청이 거절되어도 다시 시도할 수 있다", async (context) => {
+  await open("/");
+  const video = await waitFor(".hero-video video");
+  const toggle = document.querySelector(".hero-video-toggle");
+  await act(() => toggle.click());
+  context.mock.method(
+    video,
+    "play",
+    async () => {
+      throw new window.DOMException("Blocked", "NotAllowedError");
+    },
+    { times: 1 },
+  );
+  await act(async () => {
+    toggle.click();
+    await delay(0);
+  });
+  assert.equal(toggle.getAttribute("aria-label"), "영상 재생");
+  await act(() => toggle.click());
+  assert.equal(toggle.getAttribute("aria-label"), "영상 멈추기");
 });
 
 test("초대 링크에서 닉네임과 공개 범위를 입력 전에 안내한다", async () => {
