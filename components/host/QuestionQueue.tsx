@@ -239,6 +239,11 @@ export function QuestionQueue({
   const [importNote, setImportNote] = useState("");
   const [replaceOnImport, setReplaceOnImport] = useState(false);
   const editCount = useRef(0);
+  const importVersion = useRef(0);
+  // 파일을 읽는 사이 기준 목록이나 편집 대상이 바뀌면 덮어쓰지 않는다.
+  useLayoutEffect(() => {
+    importVersion.current++;
+  }, [baseRevision, editing]);
   // act는 렌더마다 바뀌어서 ref로 읽음 (저장 타이머가 다시 시작되지 않게)
   const actRef = useRef(act);
   useEffect(() => {
@@ -280,13 +285,15 @@ export function QuestionQueue({
   function update(next: Question[]) {
     if (next.length > LIMITS.queue) {
       setImportError(new GameError("queueTooLong", { max: LIMITS.queue }));
-      return;
+      return false;
     }
     editCount.current++;
+    importVersion.current++;
     setQuestions(next);
     setUnsaved(true);
     setImportError(null);
     setImportNote("");
+    return true;
   }
 
   function discardMyChanges() {
@@ -304,6 +311,7 @@ export function QuestionQueue({
   }
 
   async function importFile(file: File) {
+    const version = ++importVersion.current;
     setImportError(null);
     setImportNote("");
     try {
@@ -315,12 +323,11 @@ export function QuestionQueue({
       } catch {
         throw new GameError("csvNotUtf8");
       }
+      if (version !== importVersion.current) throw new GameError("importListChanged");
       const imported = importQuestions(text);
       const next = replaceOnImport ? imported : [...questions, ...imported];
-      // 넘치면 오류만 보이게 (성공 안내 없이)
-      if (next.length > LIMITS.queue) throw new GameError("queueTooLong", { max: LIMITS.queue });
-      update(next);
-      setImportNote(t("importedQuestions", { file: file.name, count: imported.length }));
+      if (update(next))
+        setImportNote(t("importedQuestions", { file: file.name, count: imported.length }));
     } catch (failure) {
       setImportError(failure);
     }
@@ -360,6 +367,7 @@ export function QuestionQueue({
               <span className="queue-number">{index + 1}</span>
               <button
                 className="queue-item-content"
+                disabled={!!editing}
                 onClick={() => setEditing({ question, isNew: false })}
                 aria-label={t("editQuestionNumber", { number: index + 1, title: question.title })}
               >
@@ -391,6 +399,7 @@ export function QuestionQueue({
                 <button
                   className="icon-button"
                   aria-label={t("deleteQuestion")}
+                  disabled={editing?.question.id === question.id}
                   onClick={() => update(questions.filter((other) => other.id !== question.id))}
                 >
                   <Trash2 size={15} />
@@ -410,12 +419,10 @@ export function QuestionQueue({
           sitOuts={Object.fromEntries(view.members.map((member) => [member.name, member.sitOuts]))}
           onCancel={() => setEditing(null)}
           onSave={(question) => {
-            update(
-              editing.isNew
-                ? [...questions, question]
-                : questions.map((other) => (other.id === question.id ? question : other)),
-            );
-            setEditing(null);
+            const next = editing.isNew
+              ? [...questions, question]
+              : questions.map((other) => (other.id === question.id ? question : other));
+            if (update(next)) setEditing(null);
           }}
         />
       ) : (
@@ -457,7 +464,7 @@ export function QuestionQueue({
           aria-describedby="csv-privacy"
           type="file"
           accept=".csv,text/csv"
-          disabled={busy}
+          disabled={busy || !!editing}
           onChange={(event) => {
             const file = event.target.files?.[0];
             if (file) importFile(file);

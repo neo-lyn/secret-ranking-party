@@ -45,6 +45,38 @@ describe("입장", () => {
     );
   });
 
+  test("입장 저장을 재시도하는 사이 진행자가 바뀌면 새 참가자의 복귀 정보를 준다", async () => {
+    const party = await api.partyWith(["가람"], { hostPlays: false });
+    const { code, host, players } = party;
+    // 처음 읽은 상태를 돌려주기 직전에 다른 탭이 진행 권한을 넘긴다.
+    globalThis.testEnv.DB = {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            return {
+              async first() {
+                const row = await api.DB.prepare(sql)
+                  .bind(...args)
+                  .first();
+                globalThis.testEnv.DB = api.DB;
+                await api.post("handOverHost", { code, memberId: players[0].view.memberId }, host);
+                return row;
+              },
+            };
+          },
+        };
+      },
+    };
+    try {
+      const joined = await api.post("join", { code, name: "나래" }, host);
+      assert.equal(joined.view.role, "member");
+      assert.ok(joined.token && joined.recoveryCode);
+      assert.equal((await api.get(code, { token: joined.token })).memberId, joined.view.memberId);
+    } finally {
+      globalThis.testEnv.DB = api.DB;
+    }
+  });
+
   test("질문이 진행 중이면 정답 공개 뒤에만 들어올 수 있다", async () => {
     const party = await api.partyWith(["가람"]);
     await api.queue(party, [people("Q1"), people("Q2")]);

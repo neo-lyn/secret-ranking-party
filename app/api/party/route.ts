@@ -161,15 +161,10 @@ export async function POST(request: Request) {
         let keepsSentToken = false;
         const view = await updateParty(code, tokenHash, async ({ party }, actor) => {
           if (party.ended) throw new GameError("partyEnded");
-          if (actor.memberId) {
-            keepsSentToken = true;
-            return actor;
-          }
+          keepsSentToken = actor.role !== "guest";
+          if (actor.memberId) return actor;
           // 참여하지 않은 진행자가 코드로 들어오면 두 번째 신원 대신 진행자로 참가
-          if (actor.role === "host") {
-            keepsSentToken = true;
-            return addHostMember(party, body.name);
-          }
+          if (actor.role === "host") return addHostMember(party, body.name);
           // 비밀번호는 처음 입장할 때만 확인
           if (party.passwordHash) {
             if (typeof body.password !== "string" || !body.password.trim())

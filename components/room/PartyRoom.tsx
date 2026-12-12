@@ -292,7 +292,11 @@ export function PartyRoom({
           {round?.phase === "reveal" && (
             <>
               <Scoreboard view={view} />
-              <button className="button secondary" onClick={onShowHistory}>
+              <button
+                className="button secondary"
+                disabled={isHost && !!queueStartBlock}
+                onClick={onShowHistory}
+              >
                 {t("previousResults")}
               </button>
             </>

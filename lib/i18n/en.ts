@@ -498,6 +498,8 @@ export const en: Messages = {
   roundLimit: "You've played all {max} questions. Start a new party to keep going.",
   needTwoPlayers: "You need at least 2 players to start.",
   queueChanged: "The question list changed on another screen. Please check it again.",
+  importListChanged:
+    "The question list changed while reading the file. Check the list and import it again.",
   queueEmpty: "Add a question to the list first.",
   queueTooLong: "You can prepare up to {max} questions.",
   duplicateQuestion: "The same question is in the list twice.",

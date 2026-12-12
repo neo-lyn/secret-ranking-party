@@ -130,20 +130,18 @@ function Reveal({ view, round }: { view: PartyView; round: RoundView }) {
 function FinalScores({ view }: { view: PartyView }) {
   const { t } = useI18n();
   return (
-    <div className="tv-center">
+    <div className="tv-center tv-final">
       <span className="tv-kicker">{t("partyOver")}</span>
       <h1>{t("finalScores")}</h1>
-      <div className="tv-winners">
-        {withSharedRanks(view.scores)
-          .slice(0, 8)
-          .map((row) => (
-            <span key={row.id} className={row.rank === 1 && row.score > 0 ? "is-first" : ""}>
-              <em>{t("placeLabel", { place: row.rank })}</em>
-              {row.name}
-              <b>{t("points", { count: row.score })}</b>
-            </span>
-          ))}
-      </div>
+      <AutoScroll className="tv-winners">
+        {withSharedRanks(view.scores).map((row) => (
+          <span key={row.id} className={row.rank === 1 && row.score > 0 ? "is-first" : ""}>
+            <em>{t("placeLabel", { place: row.rank })}</em>
+            {row.name}
+            <b>{t("points", { count: row.score })}</b>
+          </span>
+        ))}
+      </AutoScroll>
       <p className="tv-ended-note">{t("tvResultsOnPhones")}</p>
     </div>
   );

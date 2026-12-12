@@ -38,6 +38,8 @@ before(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   window.HTMLElement.prototype.scrollIntoView = () => {};
   window.matchMedia = (media) => Object.assign(new window.EventTarget(), { media, matches: false });
+  globalThis.requestAnimationFrame = window.requestAnimationFrame.bind(window);
+  globalThis.cancelAnimationFrame = window.cancelAnimationFrame.bind(window);
   // jsdom은 영상을 재생하지 않으므로 브라우저의 재생·정지 이벤트를 대신 보낸다.
   window.HTMLMediaElement.prototype.play = async function () {
     Object.defineProperty(this, "paused", { value: false, configurable: true });
@@ -104,10 +106,11 @@ async function waitFor(selector) {
 
 async function fill(selector, value) {
   const input = document.querySelector(selector);
-  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value").set;
   await act(() => {
     setter.call(input, value);
-    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+    const event = input.tagName === "SELECT" ? "change" : "input";
+    input.dispatchEvent(new window.Event(event, { bubbles: true }));
   });
 }
 
@@ -193,6 +196,48 @@ test("소개 영상 재생 요청이 거절되어도 다시 시도할 수 있다
   assert.equal(toggle.getAttribute("aria-label"), "영상 재생");
   await act(() => toggle.click());
   assert.equal(toggle.getAttribute("aria-label"), "영상 멈추기");
+});
+
+test("입장 오류는 창을 닫고 파티 만들기를 열면 사라진다", async () => {
+  await open("/?join=1");
+  await fill("#entry-party", "DEMO00");
+  await fill("#entry-name", "가람");
+  await act(() => document.querySelector("#entry-name").form.requestSubmit());
+  await waitFor('[role="dialog"] [role="alert"]');
+  await act(() => document.querySelector(".modal .close").click());
+  assert.ok(!document.querySelector(".error-banner"));
+  await act(() => document.querySelector(".hero-actions .primary").click());
+  await waitFor('[role="dialog"] form');
+  assert.ok(!document.querySelector('[role="dialog"] [role="alert"]'));
+});
+
+test("자동 조회가 실패했다 복구되어도 진행자의 저장 오류는 유지한다", async (context) => {
+  const party = await api.partyWith(["가람"]);
+  await openAsHost(party);
+  const input = await waitFor("#new-password");
+  await fill("#new-password", "    ");
+  await act(() => input.form.requestSubmit());
+  const original = (await waitFor(".error-banner-text")).textContent;
+  assert.match(original, /비밀번호/);
+  const refresh = () => window.dispatchEvent(new window.Event("online"));
+  context.mock.method(
+    globalThis,
+    "fetch",
+    async () => {
+      throw new TypeError("offline");
+    },
+    { times: 1 },
+  );
+  await act(async () => {
+    refresh();
+  });
+  assert.match(document.querySelector(".error-banner-text").textContent, /인터넷/);
+  const view = await api.get(party.code, { token: party.host });
+  context.mock.method(globalThis, "fetch", async () => Response.json(view), { times: 1 });
+  await act(async () => {
+    refresh();
+  });
+  assert.equal(document.querySelector(".error-banner-text")?.textContent, original);
 });
 
 test("초대 링크에서 닉네임과 공개 범위를 입력 전에 안내한다", async () => {
@@ -522,6 +567,160 @@ test("입장 요청의 응답을 기다리는 동안 방 코드는 고정한다"
   }
   await waitFor("#entry-password");
   assert.ok(!input.readOnly && !input.disabled);
+});
+
+test("질문을 편집하거나 저장하는 중에는 지난 결과로 이동하지 않는다", async () => {
+  const party = await api.partyWith(["가람"]);
+  await api.queue(party, [{ title: "첫 질문", type: "people" }]);
+  const roundId = await api.startNext(party);
+  const round = { code: party.code, roundId };
+  await api.post("vote", { ...round, answer: "가람" }, party.host);
+  await api.post("lock", round, party.host);
+  await api.post("startGuess", { ...round, quizMode: "answer", target: 1 }, party.host);
+  await api.post("reveal", round, party.host);
+  await openAsHost(party);
+  const historyButton = await waitFor(".main-column > .button.secondary");
+  assert.equal(historyButton.disabled, false);
+  await act(() => document.querySelector(".add-question").click());
+  await fill("#question-title", "다음 질문");
+  assert.equal(historyButton.disabled, true);
+  await act(() => document.querySelector("#question-title").form.requestSubmit());
+  assert.equal(historyButton.disabled, true);
+  await waitFor(".main-column > .button.secondary:enabled");
+  const stored = await api.get(party.code, { token: party.host });
+  assert.equal(stored.queue[0].title, "다음 질문");
+});
+
+test("질문 50개를 넘겨도 초안을 유지하고 빈자리가 생기면 다시 저장한다", async () => {
+  const party = await api.partyWith(["가람"]);
+  await api.queue(
+    party,
+    Array.from({ length: 50 }, (_, index) => ({
+      title: `질문 ${index + 1}`,
+      type: "people",
+    })),
+  );
+  await openAsHost(party);
+  const add = await waitFor(".add-question");
+  await act(() => add.click());
+  await fill("#question-title", "새 초안");
+  const form = document.querySelector("#question-title").form;
+  await act(() => form.requestSubmit());
+  assert.equal(document.querySelector("#question-title")?.value, "새 초안");
+  assert.match(document.querySelector(".queue-editor [role=alert]").textContent, /50/);
+  await act(() => document.querySelector(".queue-item-actions button:last-child").click());
+  await act(() => form.requestSubmit());
+  assert.equal(document.querySelector(".queue-list li:last-child strong").textContent, "새 초안");
+});
+
+test("질문을 고치는 중에는 편집 대상 삭제·교체와 다른 초안 열기를 막는다", async () => {
+  const party = await api.partyWith(["가람"]);
+  await api.queue(
+    party,
+    ["첫째", "둘째"].map((title) => ({ title, type: "people" })),
+  );
+  await openAsHost(party);
+  const question = await waitFor(".queue-item-content");
+  await act(() => question.click());
+  await fill("#question-title", "남길 초안");
+  await act(() => document.querySelector(".queue-item-actions button:last-child").click());
+  assert.equal(document.querySelectorAll(".queue-list li").length, 2);
+  assert.ok(document.querySelector("#question-file").disabled);
+  await act(() => document.querySelector(".queue-list li:last-child .queue-item-content").click());
+  assert.equal(document.querySelector("#question-title").value, "남길 초안");
+});
+
+test("CSV를 읽는 동안 추가한 질문을 뒤늦게 도착한 파일로 덮지 않는다", async () => {
+  const party = await api.partyWith(["가람"]);
+  await openAsHost(party);
+  const input = await waitFor("#question-file");
+  const file = Promise.withResolvers();
+  Object.defineProperty(input, "files", {
+    value: [{ name: "questions.csv", size: 100, arrayBuffer: () => file.promise }],
+  });
+  await act(() => input.dispatchEvent(new window.Event("change", { bubbles: true })));
+  const suggested = document.querySelector(".preset-chips button");
+  const title = suggested.querySelector("span").textContent;
+  await act(() => suggested.click());
+  const csv =
+    "question,answer_type,choices,quiz,place,person,reason_required\nTest,people,,later,1,,no";
+  await act(async () => {
+    file.resolve(new TextEncoder().encode(csv));
+  });
+  assert.equal(document.querySelector(".queue-list strong")?.textContent, title);
+  assert.ok(document.querySelector(".queue-editor [role=alert]"));
+});
+
+test("등수를 지우고 퀴즈 유형을 바꾸면 숨겨진 등수가 저장을 막지 않는다", async () => {
+  const party = await api.partyWith(["가람"]);
+  await openAsHost(party);
+  const add = await waitFor(".add-question");
+  await act(() => add.click());
+  await fill("#question-title", "퀴즈 변경");
+  await fill(".quiz-fields select", "answer");
+  await fill(".quiz-fields input", "");
+  await fill(".quiz-fields select", "rank");
+  await fill(".quiz-fields label:nth-child(2) select", "가람");
+  await act(() => document.querySelector("#question-title").form.requestSubmit());
+  assert.equal(document.querySelector(".queue-item-content strong")?.textContent, "퀴즈 변경");
+});
+
+test("TV 최종 결과에서 공동 1위가 9명이어도 모두 표시한다", async (context) => {
+  const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  context.mock.method(window, "matchMedia", () => motion);
+  const scores = Array.from({ length: 9 }, (_, index) => ({
+    id: String(index),
+    name: `친구${index + 1}`,
+    score: 1,
+  }));
+  context.mock.method(globalThis, "fetch", async () =>
+    Response.json({
+      code: "ABC234",
+      name: "공동 순위",
+      role: "screen",
+      ended: true,
+      scores,
+      round: { phase: "reveal" },
+      expiresAt: Date.now() + 60000,
+    }),
+  );
+  await open("/?screen=tv&room=ABC234&key=test");
+  const winners = await waitFor(".tv-winners");
+  assert.equal(document.querySelectorAll(".tv-winners .is-first").length, 9);
+  motion.matches = true;
+  motion.dispatchEvent(new window.Event("change"));
+  assert.equal(winners.style.overflowY, "auto");
+});
+
+test("체험판 초대 링크는 체험 참가자 화면으로 연결한다", async (context) => {
+  const { default: Demo } = await vite.ssrLoadModule("/app/demo/page.tsx");
+  history.replaceState({}, "", "/demo?view=host&stage=lobby");
+  root = createRoot(document.getElementById("root"));
+  await act(() =>
+    root.render(createElement(I18nProvider, { initialLocale: "ko" }, createElement(Demo))),
+  );
+  const copy = await waitFor(".host-setup .setup-steps button");
+  let copied;
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: {
+      async writeText(text) {
+        copied = text;
+      },
+    },
+  });
+  context.after(() => {
+    if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+    else delete navigator.clipboard;
+  });
+  await act(async () => {
+    copy.click();
+  });
+  const url = new URL(copied);
+  assert.equal(url.pathname, "/demo");
+  assert.equal(url.searchParams.get("view"), "player");
+  assert.equal(url.searchParams.get("stage"), "lobby");
 });
 
 test("진행자 비밀번호 설정은 길이를 안내하고 삭제는 빈 입력으로도 가능하다", async () => {

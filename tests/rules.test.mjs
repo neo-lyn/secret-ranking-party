@@ -715,7 +715,7 @@ describe("저장된 파티", () => {
     const { loadSavedParties, moveSavedRole, savedIdentity, updateSavedParty } =
       await load("lib/saved-parties.ts");
     updateSavedParty("C", { partyName: "다", hostToken: "host-token", hostPersonalCode: "H1" });
-    moveSavedRole("C", "member");
+    moveSavedRole("C", "member", "host-token");
     assert.deepEqual(savedIdentity(loadSavedParties().C, true), {
       asHost: false,
       token: "host-token",
@@ -737,7 +737,7 @@ describe("저장된 파티", () => {
       playerToken: "player-token",
       playerPersonalCode: "P1",
     });
-    moveSavedRole("E", "host");
+    moveSavedRole("E", "host", "player-token");
     assert.deepEqual(savedIdentity(loadSavedParties().E, false), {
       asHost: true,
       token: "player-token",
@@ -748,5 +748,21 @@ describe("저장된 파티", () => {
       token: "",
       personalCode: "",
     });
+  });
+
+  test("두 탭이 같은 승격을 처리해도 복귀 정보와 새 신원을 지우지 않는다", async () => {
+    const { loadSavedParties, moveSavedRole, updateSavedParty } =
+      await load("lib/saved-parties.ts");
+    updateSavedParty("F", { partyName: "바", playerToken: "first", playerPersonalCode: "P2" });
+    moveSavedRole("F", "host", "first");
+    moveSavedRole("F", "host", "first");
+    assert.deepEqual(loadSavedParties().F, {
+      partyName: "바",
+      hostToken: "first",
+      hostPersonalCode: "P2",
+    });
+    updateSavedParty("F", { partyName: "바", hostToken: "next", hostPersonalCode: "P3" });
+    moveSavedRole("F", "member", "first");
+    assert.equal(loadSavedParties().F.hostToken, "next");
   });
 });

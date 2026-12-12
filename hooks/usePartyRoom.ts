@@ -62,7 +62,9 @@ export function usePartyRoom(options: {
   const [loading, setLoading] = useState(!!options.code);
   const [deleted, setDeleted] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
+  const [actionError, setActionError] = useState<unknown>(null);
+  const [pollError, setPollError] = useState<unknown>(null);
+  const error = pollError ?? actionError;
   const [personalCode, setPersonalCode] = useState("");
   // 진행자 토큰 칸을 쓰는지. 처음엔 주소의 host=1, 진행자가 바뀌면 새 역할을 따름
   const [asHost, setAsHost] = useState(options.asHost);
@@ -73,8 +75,6 @@ export function usePartyRoom(options: {
   const polling = useRef(false);
   // 행동을 보낼 때마다 증가 (먼저 시작한 폴링이 새 상태를 덮지 않게)
   const version = useRef(0);
-  // 지금 보이는 오류가 폴링에서 났는지. 폴링이 성공하면 폴링 오류만 지움 (행동 오류는 다음 행동까지 유지)
-  const pollFailed = useRef(false);
 
   useEffect(() => {
     if (!options.code || options.tv) return;
@@ -98,7 +98,7 @@ export function usePartyRoom(options: {
       if (next.role === "screen" || !token.current || nowHost === hostSlot.current) return;
       hostSlot.current = nowHost;
       setAsHost(nowHost);
-      moveSavedRole(code, next.role);
+      moveSavedRole(code, next.role, token.current);
       if (next.role === "guest") setPersonalCode("");
       const results = new URL(location.href).searchParams.get("results") === "1";
       history.replaceState({}, "", roomPath(code, { asHost: nowHost, results }));
@@ -124,16 +124,14 @@ export function usePartyRoom(options: {
       if (startedAt === version.current) {
         followRole(next);
         setView(next);
-        if (pollFailed.current) setError(null);
-        pollFailed.current = false;
+        setPollError(null);
       }
     } catch (failure) {
-      if (isPartyGone(failure)) forgetSavedParty(code);
-      if (wasKicked(failure)) markKicked(code);
       if (startedAt === version.current) {
+        if (isPartyGone(failure) && !options.tv) forgetSavedParty(code);
+        if (wasKicked(failure)) markKicked(code);
         if (isPartyGone(failure) || isTvKeyRejected(failure)) setView(null);
-        setError(failure);
-        pollFailed.current = true;
+        setPollError(failure);
       }
     } finally {
       polling.current = false;
@@ -162,7 +160,7 @@ export function usePartyRoom(options: {
       version.current++;
       if (!options.tv) forgetSavedParty(code);
       setView(null);
-      setError(new ApiError("partyNotFound"));
+      setPollError(new ApiError("partyNotFound"));
     };
     checkExpiry();
     // 잠든 탭은 타이머가 늦게 깨므로 다시 보일 때도 확인
@@ -200,8 +198,8 @@ export function usePartyRoom(options: {
       sending.current = true;
       version.current++;
       setBusy(true);
-      setError(null);
-      pollFailed.current = false;
+      setActionError(null);
+      setPollError(null);
       // 코드로 들어올 때도 이 브라우저가 그 파티에서 쓰던 토큰을 보냄 (이미 참가했거나 강퇴된 경우)
       const requestCode = "code" in body ? normalizeCode(body.code) : code;
       const saved =
@@ -234,7 +232,7 @@ export function usePartyRoom(options: {
           setAsHost(hostSlot.current);
           // 저장한 신원으로 다시 들어왔으면(새 토큰 없음) 폴링 전에 바뀐 역할과 개인 코드도 이어 감
           if (!response.token && saved?.token === sentToken && next.role !== "screen") {
-            if (saved.asHost !== hostSlot.current) moveSavedRole(next.code, next.role);
+            if (saved.asHost !== hostSlot.current) moveSavedRole(next.code, next.role, sentToken);
             setPersonalCode(saved.personalCode);
           }
         } else followRole(next);
@@ -266,7 +264,7 @@ export function usePartyRoom(options: {
           setView(null);
         }
         if (wasKicked(failure)) markKicked(requestCode);
-        setError(failure);
+        setActionError(failure);
         return false;
       } finally {
         sending.current = false;

@@ -497,6 +497,7 @@ export const ko = {
   roundLimit: "질문 {max}개를 모두 진행했습니다. 계속하려면 새 파티가 필요합니다.",
   needTwoPlayers: "참가자가 2명 이상 모이면 시작할 수 있습니다.",
   queueChanged: "다른 화면에서 질문 목록이 바뀌었습니다. 새로 불러와 확인하십시오.",
+  importListChanged: "파일을 읽는 동안 질문 목록이 바뀌었습니다. 목록을 확인하고 다시 불러오세요.",
   queueEmpty: "목록에 질문을 추가해야 합니다.",
   queueTooLong: "질문은 {max}개까지 준비할 수 있습니다.",
   duplicateQuestion: "같은 질문이 두 번 들어 있습니다.",

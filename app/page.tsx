@@ -58,6 +58,7 @@ function App({ route }: { route: Route }) {
   const [showHistory, setShowHistory] = useState(route.withHistory);
   const room = usePartyRoom({ ...route, withHistory: showHistory });
   const [dialog, setDialog] = useState<EntryDialogKind | null>(route.openDialog);
+  const [entrySubmitted, setEntrySubmitted] = useState(false);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   const [dismissedError, setDismissedError] = useState<unknown>(null);
 
@@ -87,11 +88,11 @@ function App({ route }: { route: Route }) {
   const errorNearForm = view?.role === "guest";
   // 닫은 오류는 같은 오류 객체인 동안만 숨김 (새 오류는 다시 보임)
   const showBanner =
+    !!room.code &&
     !!room.error &&
     room.error !== dismissedError &&
-    !openKind &&
     !errorNearForm &&
-    !(room.code && wasKicked(room.error));
+    !wasKicked(room.error);
   let main: React.ReactNode;
   if (!room.code) {
     main = (
@@ -268,11 +269,9 @@ function App({ route }: { route: Route }) {
         <div className="error-banner" role="alert">
           <CircleAlert size={18} aria-hidden />
           <span className="error-banner-text">{errorText(room.error)}</span>
-          {room.code && (
-            <button onClick={room.refresh} className="quiet-link">
-              {t("reload")}
-            </button>
-          )}
+          <button onClick={room.refresh} className="quiet-link">
+            {t("reload")}
+          </button>
           <button
             className="error-banner-close"
             aria-label={t("close")}
@@ -290,9 +289,15 @@ function App({ route }: { route: Route }) {
         kind={openKind}
         opener={opener}
         busy={room.busy}
-        error={room.error}
-        send={room.send}
-        onClose={() => setDialog(null)}
+        error={entrySubmitted ? room.error : null}
+        send={(action) => {
+          setEntrySubmitted(true);
+          return room.send(action);
+        }}
+        onClose={() => {
+          setEntrySubmitted(false);
+          setDialog(null);
+        }}
       />
     </div>
   );

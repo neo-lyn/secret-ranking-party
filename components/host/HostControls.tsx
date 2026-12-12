@@ -46,7 +46,7 @@ export function QuizFields({
         <select
           value={value.quizMode}
           onChange={(event) =>
-            onChange({ ...value, quizMode: event.target.value as QuizMode, targetPerson: "" })
+            onChange({ quizMode: event.target.value as QuizMode, target: 1, targetPerson: "" })
           }
         >
           {allowLater && <option value="later">{t("quizOptionLater")}</option>}

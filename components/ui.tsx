@@ -190,14 +190,10 @@ export function AutoScroll({
   useEffect(() => {
     const box = ref.current;
     if (!box) return;
-    // 움직임 줄이기 설정이면 손으로 스크롤
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      box.style.overflowY = "auto";
-      return;
-    }
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     let frame = 0;
-    let last = performance.now();
-    let pauseUntil = last + SCROLL_PAUSE;
+    let last = 0;
+    let pauseUntil = 0;
     let direction = 1;
     let position = 0;
     const step = (now: number) => {
@@ -216,8 +212,26 @@ export function AutoScroll({
       last = now;
       frame = requestAnimationFrame(step);
     };
-    frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
+    const applyMotion = () => {
+      cancelAnimationFrame(frame);
+      // 움직임 줄이기 설정이면 손으로 스크롤
+      if (motion.matches) {
+        box.style.overflowY = "auto";
+        box.classList.remove("is-overflowing");
+        return;
+      }
+      box.style.overflowY = "";
+      position = box.scrollTop;
+      last = performance.now();
+      pauseUntil = last + SCROLL_PAUSE;
+      frame = requestAnimationFrame(step);
+    };
+    applyMotion();
+    motion.addEventListener("change", applyMotion);
+    return () => {
+      cancelAnimationFrame(frame);
+      motion.removeEventListener("change", applyMotion);
+    };
   }, []);
 
   return (

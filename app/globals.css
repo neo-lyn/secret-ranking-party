@@ -1996,7 +1996,7 @@ form > .button {
   flex-direction: column;
   min-height: 0;
 }
-.tv-reveal .auto-scroll {
+.tv-reveal .tv-result .auto-scroll {
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
@@ -2018,7 +2018,7 @@ form > .button {
   .tv-reveal .tv-result-details {
     grid-template-rows: none;
   }
-  .tv-reveal .auto-scroll {
+  .tv-reveal .tv-result .auto-scroll {
     overflow: visible;
   }
 }
@@ -2593,18 +2593,18 @@ form > .button {
   font-size: 15px;
   margin: 8px 0 0;
 }
-.tv-ended-note {
-  font-size: 23px !important;
+.tv-center > .tv-ended-note {
+  font-size: 23px;
   line-height: 1.7;
   font-weight: 600;
-  color: #fff !important;
+  color: #fff;
   background: #ffffff18;
   padding: 15px 25px;
   border-radius: 12px;
   margin-top: 30px;
 }
 .tv-reveal .tv-ended-note {
-  color: #202943 !important;
+  color: #202943;
   background: #ffffff99;
 }
 .brand {
@@ -2643,8 +2643,8 @@ form > .button {
     font-size: 25px;
     letter-spacing: -1px;
   }
-  .tv-ended-note {
-    font-size: 18px !important;
+  .tv-center > .tv-ended-note {
+    font-size: 18px;
     padding: 14px 18px;
   }
   .tv-brand {
@@ -3143,16 +3143,35 @@ form > .button {
   font-weight: 700;
   opacity: 1;
 }
+.tv-stage:has(> .tv-final) {
+  height: max(100dvh, 360px);
+}
+.tv-center.tv-final {
+  min-height: 0;
+  padding-block: 16px;
+}
+.tv-final .tv-kicker,
+.tv-final h1 {
+  margin-bottom: 8px;
+}
+.tv-final .tv-ended-note {
+  margin-block: 0;
+}
 .tv-winners {
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+  min-height: 0;
   gap: 10px;
   width: min(640px, 100%);
-  margin: 26px auto 10px;
+  margin: 0 auto 10px;
+  padding-block: 14px 36px;
 }
 .tv-winners > span {
   display: grid;
-  grid-template-columns: 70px minmax(0, 1fr) auto;
+  flex-shrink: 0;
+  grid-template-columns: 2.5em minmax(0, 1fr) auto;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: 16px;
   text-align: left;
@@ -3167,10 +3186,33 @@ form > .button {
   color: var(--ink);
   font-size: 30px;
 }
+@media (max-width: 600px) {
+  .tv-winners > span,
+  .tv-winners > span.is-first {
+    gap: 8px;
+    padding: 10px;
+    font-size: 18px;
+  }
+}
 .tv-winners em {
   font-style: normal;
   font-size: 0.75em;
   opacity: 0.8;
+}
+@media (max-height: 500px) {
+  .tv-stage:has(> .tv-final) {
+    padding-block: 8px;
+  }
+  .tv-center.tv-final {
+    padding-block: 4px;
+  }
+  .tv-final h1 {
+    font-size: 26px;
+  }
+  .tv-final .tv-ended-note {
+    padding: 4px 10px;
+    font-size: 14px;
+  }
 }
 
 /* ─── 체험 모드 ──────────────────────────────────────────────────── */

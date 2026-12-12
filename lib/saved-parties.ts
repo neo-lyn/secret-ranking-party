@@ -83,9 +83,11 @@ export function savedIdentity(saved: SavedParty | undefined, asHost: boolean) {
 
 // 진행자가 바뀌면 토큰·개인 코드를 새 역할 칸으로 옮김
 // 함께 참여한 예전 진행자는 참가자 칸으로, 참여하지 않았으면(손님) 진행자 칸만 지움
-export function moveSavedRole(code: string, role: "host" | "member" | "guest") {
+export function moveSavedRole(code: string, role: "host" | "member" | "guest", token: string) {
   const saved = loadSavedParties()[code];
   if (!saved) return;
+  // 다른 탭이 이미 옮겼거나 새 신원으로 들어왔으면 건드리지 않는다.
+  if ((role === "host" ? saved.playerToken : saved.hostToken) !== token) return;
   const { partyName } = saved;
   if (role === "host") {
     updateSavedParty(code, {

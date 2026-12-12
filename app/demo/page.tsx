@@ -21,7 +21,6 @@ import {
 import { GameError } from "@/lib/party/errors";
 import type { Party } from "@/lib/party/types";
 import { partyView, type Viewer } from "@/lib/party/view";
-import { roomPath } from "@/lib/room-path";
 
 type Screen = "host" | "player" | "tv";
 
@@ -121,7 +120,8 @@ export default function Demo() {
 
   const view = partyView(party, viewer, { code: DEMO_CODE, expiresAt, includeHistory: true });
   const round = currentRound(party);
-  const invite = typeof location === "undefined" ? "" : location.origin + roomPath(DEMO_CODE);
+  const invite =
+    typeof location === "undefined" ? "" : `${location.origin}/demo?view=player&stage=${stage}`;
 
   let preview: React.ReactNode;
   if (screen === "tv") preview = <TvScreen view={view} invite={invite} error={null} />;
